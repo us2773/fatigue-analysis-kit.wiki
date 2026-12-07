@@ -19,20 +19,23 @@
 | POST | `/v2/users` | 利用者を登録する |
 | POST | `/v2/analyses` | 動画を分析し、成功した測定を保存する |
 | PUT | `/v2/users/{user_id}/baseline` | 基準表情に使う測定を設定する |
+| GET | `/v2/users/{user_id}/measurements/{measurement_id}/comparisons` | 前回・基準比較を取得する |
+| GET | `/v2/users/{user_id}/comparisons` | 任意の2測定を比較する |
+
+比較2エンドポイントのパラメータ・JSON・警告・エラーは [測定比較API](API-Comparisons) を参照してください。
 
 ## API詳細
 
 ### GET /health — 稼働確認
 
-リクエスト本文は不要です。HTTP 200で現在のモードと指定可能なパイプラインを返します。実分析モードの例を示します。
+リクエスト本文は不要です。HTTP 200で現在のモードとサーバーで設定したパイプラインを返します。実分析モードの例を示します。
 
 ```json
 {
   "status": "ok",
   "analysis_mode": "real",
   "pipelines": [
-    "daily",
-    "analyze"
+    "extract_all_features"
   ]
 }
 ```
@@ -97,21 +100,21 @@
 
 | 項目 | 指定場所 | 必須 | 形式・値 |
 | --- | --- | --- | --- |
-| `pipeline` | クエリ | 必須 | `daily`。実分析モードでは `analyze` も指定可 |
+| `pipeline` | クエリ | 任意・互換用 | 値は無視する。新しいクライアントは送信しない |
 | `user_id` | クエリ | 必須 | 登録済みの利用者ID |
 | `captured_at` | クエリ | 必須 | 時差付きの撮影日時。例 `2026-12-04T00:15:00Z` |
 | `Content-Type` | ヘッダー | 必須 | MP4は `video/mp4`、MOVは `video/quicktime` |
 | 動画 | 本文 | 必須 | ファイルのバイナリを直接送信。容量上限の既定値は256 MiB |
 
-クエリ項目は表にあるものを1つずつ指定します。日時に `+09:00` を使うときは、URL内の `+` を `%2B` にエンコードします。次の例の `user_id` は登録済みのIDに置き換えてください。Windows PowerShellでは `curl.exe` を使います。
+必須のクエリ項目をそれぞれ1つ指定します。未定義項目と同名項目の重複は受け付けません。日時に `+09:00` を使うときは、URL内の `+` を `%2B` にエンコードします。次の例の `user_id` は登録済みのIDに置き換えてください。Windows PowerShellでは `curl.exe` を使います。
 
 ```bash
-curl --fail-with-body 'http://127.0.0.1:8000/v2/analyses?pipeline=daily&user_id=b1d03cd019124766bfb8640108caaf52&captured_at=2026-12-04T00:15:00Z' -H 'Content-Type: video/mp4' --data-binary '@sample.mp4'
+curl --fail-with-body 'http://127.0.0.1:8000/v2/analyses?user_id=b1d03cd019124766bfb8640108caaf52&captured_at=2026-12-04T00:15:00Z' -H 'Content-Type: video/mp4' --data-binary '@sample.mp4'
 ```
 
 #### レスポンス
 
-HTTP 200の場合も `status` を確認します。`succeeded` はすべての特徴量に値があり、`partial` は一部のみ、`failed` は分析に失敗したことを示します。成功して測定を保存した場合のみ `measurement` が入り、`measurement_id` は `analysis_id` と同じ値です。
+HTTP 200の場合も `status` を確認します。`succeeded` は応答対象のすべての特徴量に値があり、`partial` は一部のみ、`failed` は分析に失敗したことを示します。成功して測定を保存した場合のみ `measurement` が入り、`measurement_id` は `analysis_id` と同じ値です。
 
 **サンプルモードでの成功例**
 
@@ -171,13 +174,21 @@ HTTP 200の場合も `status` を確認します。`succeeded` はすべての�
 }
 ```
 
+## 分析条件と特徴量の選定
+
+実分析では、サーバーの `FF_API_PIPELINE` が特徴量算出Pipeline、`FF_API_ENV` がKedro環境を指定します。クライアントから変更できません。正常な分析応答の `metadata.pipeline` は実行したPipeline名、`metadata.parameter_set_id` は環境名です。`analysis_version` は `FF_API_ANALYSIS_VERSION` の値（未設定時null）を保持します。旧 `FF_API_PARAMETER_SET_ID` は使用しません。
+
+実分析の表示対象は `FF_SELECTED_FEATURES_VERSION` で指定したシステム側マップから選びます。既定の `261206_ddi` は9特徴量です。サンプルモードは従来どおり `daily` と1特徴量の固定値を返します。分析応答の `describe` と `summary.message`・`summary.advise` はnullで、変化の説明は別の比較APIから取得します。
+
+実分析で保存するのは算出した全特徴量です。選定マップ変更後も、保存済みの値から比較対象を選び直します。既存レコードに必要な値がなければ比較はfailedとなります。測定DBは `measurements_v2.sqlite3`（実分析）／`sample_v2.sqlite3`（サンプル）です。旧DBからの初回移行は利用者のみで、過去測定・基準設定は自動移行しません。
+
 ## 主なエラー
 
 動画分析のエラーでは、応答本文の `error.code` と `error.stage` を確認します。
 
 | HTTP | コード | 意味・対処 |
 | --- | --- | --- |
-| 400 | `INVALID_PIPELINE` | `GET /health` が返すパイプラインを1つ指定する |
+
 | 400 | `INVALID_ANALYSIS_REQUEST` / `INVALID_CAPTURED_AT` | クエリの必須項目と、撮影日時の形式・時差を確認する |
 | 404 | `USER_NOT_FOUND` / `MEASUREMENT_NOT_FOUND` | 利用者IDと対象の測定を確認する |
 | 409 | `SERVER_BUSY` / `PENDING_VIDEO_EXISTS` | 処理中なら終了後に再送する。未処理動画が残っている場合は運用コマンド集を参照する |

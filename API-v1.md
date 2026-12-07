@@ -19,15 +19,14 @@
 
 ### GET /health — 稼働確認
 
-リクエスト本文は不要です。HTTP 200で現在のモードと指定可能なパイプラインを返します。実分析モードの例を示します。
+リクエスト本文は不要です。HTTP 200で現在のモードとサーバーで設定したパイプラインを返します。実分析モードの例を示します。
 
 ```json
 {
   "status": "ok",
   "analysis_mode": "real",
   "pipelines": [
-    "daily",
-    "analyze"
+    "extract_all_features"
   ]
 }
 ```
@@ -40,19 +39,19 @@
 
 | 項目 | 指定場所 | 必須 | 形式・値 |
 | --- | --- | --- | --- |
-| `pipeline` | クエリ | 必須 | `daily`。実分析モードでは `analyze` も指定可 |
+| `pipeline` | クエリ | 任意・互換用 | 値は無視する。新しいクライアントは送信しない |
 | `Content-Type` | ヘッダー | 必須 | MP4は `video/mp4`、MOVは `video/quicktime` |
 | 動画 | 本文 | 必須 | ファイルのバイナリを直接送信。容量上限の既定値は256 MiB |
 
-クエリ項目は表にあるものを1つずつ指定します。Windows PowerShellでは `curl.exe` を使います。
+必須のクエリ項目をそれぞれ1つ指定します。未定義項目と同名項目の重複は受け付けません。Windows PowerShellでは `curl.exe` を使います。
 
 ```bash
-curl --fail-with-body 'http://127.0.0.1:8000/v1/analyses?pipeline=daily' -H 'Content-Type: video/mp4' --data-binary '@sample.mp4'
+curl --fail-with-body 'http://127.0.0.1:8000/v1/analyses' -H 'Content-Type: video/mp4' --data-binary '@sample.mp4'
 ```
 
 #### レスポンス
 
-HTTP 200の場合も `status` を確認します。`succeeded` はすべての特徴量に値があり、`partial` は一部のみ、`failed` は分析に失敗したことを示します。
+HTTP 200の場合も `status` を確認します。`succeeded` は応答対象のすべての特徴量に値があり、`partial` は一部のみ、`failed` は分析に失敗したことを示します。
 
 **サンプルモードでの成功例**
 
@@ -94,13 +93,19 @@ HTTP 200の場合も `status` を確認します。`succeeded` はすべての�
 | `error` | オブジェクトまたはnull | 失敗時の `code`、`message`、`stage`、`detail`。成功時はnull |
 | `metadata` | オブジェクト | パイプライン、分析の版、パラメーターセットID。未設定の項目はnull |
 
+## 分析条件と特徴量の選定
+
+実分析では、サーバーの `FF_API_PIPELINE` が特徴量算出Pipeline、`FF_API_ENV` がKedro環境を指定します。クライアントから変更できません。正常な分析応答の `metadata.pipeline` は実行したPipeline名、`metadata.parameter_set_id` は環境名です。`analysis_version` は `FF_API_ANALYSIS_VERSION` の値（未設定時null）を保持します。旧 `FF_API_PARAMETER_SET_ID` は使用しません。
+
+実分析の表示対象は `FF_SELECTED_FEATURES_VERSION` で指定したシステム側マップから選びます。既定の `261206_ddi` は9特徴量です。サンプルモードは従来どおり `daily` と1特徴量の固定値を返します。分析応答の `describe` と `summary.message`・`summary.advise` はnullで、変化の説明は別の比較APIから取得します。
+
 ## 主なエラー
 
 動画分析のエラーでは、応答本文の `error.code` と `error.stage` を確認します。
 
 | HTTP | コード | 意味・対処 |
 | --- | --- | --- |
-| 400 | `INVALID_PIPELINE` | `GET /health` が返すパイプラインを1つ指定する |
+| 400 | `INVALID_ANALYSIS_REQUEST` | 未定義のクエリや同名項目の重複を除く |
 | 409 | `SERVER_BUSY` / `PENDING_VIDEO_EXISTS` | 処理中なら終了後に再送する。未処理動画が残っている場合は運用コマンド集を参照する |
 | 413 / 415 | `VIDEO_TOO_LARGE` / `UNSUPPORTED_MEDIA_TYPE` | 動画容量またはContent-Typeを確認する |
 | 422 | `INVALID_VIDEO` | 動画ストリームを読み取れるファイルを指定する |

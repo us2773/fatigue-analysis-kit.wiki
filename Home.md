@@ -6,6 +6,7 @@ Welcome to the fatigue-analysis-kit wiki!
 
 # API
 
-- [v2](API-v2)（最新）
+- [v2](API-v2) — 利用者・測定保存・履歴・基準設定
+- [測定比較API](API-Comparisons) — 前回・基準・任意2測定の比較
 - レガシーAPI
     - [v1](API-v1)
