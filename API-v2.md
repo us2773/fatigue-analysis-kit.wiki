@@ -18,6 +18,7 @@
 | GET | `/v2/users/{user_id}/measurements` | 測定履歴と基準測定IDを取得する |
 | POST | `/v2/users` | 利用者を登録する |
 | POST | `/v2/analyses` | 動画を分析し、成功した測定を保存する |
+| POST | `/v2/sample-analyses` | 保存済みAdmin測定をサンプル応答として取得する |
 | PUT | `/v2/users/{user_id}/baseline` | 基準表情に使う測定を設定する |
 | GET | `/v2/users/{user_id}/measurements/{measurement_id}/comparisons` | 前回・基準比較を取得する |
 | GET | `/v2/users/{user_id}/comparisons` | 任意の2測定を比較する |
@@ -161,6 +162,18 @@ HTTP 200の場合も `status` を確認します。`succeeded` は応答対象�
 | `error` | オブジェクトまたはnull | 失敗時の `code`、`message`、`stage`、`detail`。成功時はnull |
 | `metadata` | オブジェクト | パイプライン、分析の版、パラメーターセットID。未設定の項目はnull |
 | `measurement` | オブジェクトまたはnull | 保存した測定のID、利用者ID、UTCの撮影日時。保存されなければnull |
+
+### POST /v2/sample-analyses — 動画なしのサンプル分析
+
+実分析モードのDBに登録済みのAdminの2026年12月2日の測定（`f4cfb90109784af0b91862b2434ccd30`）を読み出し、動画分析のv2応答と同じ構造で返します。`analysis_id` と `measurement.measurement_id` はその測定IDで、`measurement` の利用者ID・撮影日時と、選定設定に対応する特徴量・分析条件も保存済みの値です。比較APIに測定IDを渡せます。動画、OpenFace、Kedroは使わず、測定は保存・変更しません。
+
+クエリ `delay_seconds` は待機秒数で、省略時0、範囲0〜300です。本文は不要です。応答ヘッダーは `X-Analysis-Mode: sample`、`Cache-Control: no-store` です。
+
+```bash
+curl --fail-with-body -X POST 'http://127.0.0.1:8000/v2/sample-analyses?delay_seconds=3'
+```
+
+範囲外などの入力は HTTP 422、実分析モード以外では HTTP 409 / `SAMPLE_REQUIRES_REAL_DB`、DBまたは対象測定がない場合は HTTP 404 / `SAMPLE_MEASUREMENT_NOT_FOUND`、必要な特徴量が欠ける場合は HTTP 500 / `SAMPLE_FEATURES_MISSING` です。サンプル測定のIDは環境内で固定されるため、別のDBには対象データを用意する必要があります。
 
 ### PUT /v2/users/{user_id}/baseline — 基準表情の設定
 
